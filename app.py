@@ -1,16 +1,36 @@
-import streamlit as st
-import pandas as pd
-import plotly.express as px
+    help="El archivo debe contener las mismas 10 columnas de la base de residuos."
+)
 
-st.set_page_config(page_title="EDA - Residuos domiciliarios", page_icon="♻️", layout="wide")
-st.title("♻️ Exploración de residuos domiciliarios")
-st.caption("Aplicación de análisis exploratorio de datos (EDA) con datos sintéticos.")
+if archivo_cargado is not None:
+    try:
+        df = leer_csv(archivo_cargado)
+        st.sidebar.success(
+            f"Archivo cargado correctamente: {len(df):,} registros"
+        )
+    except Exception as error:
+        st.error(f"No fue posible cargar el archivo: {error}")
+        st.stop()
+else:
+    ruta_csv = Path(__file__).resolve().parent / "residuos_domiciliarios.csv"
+    if not ruta_csv.exists():
+        st.warning(
+            "Carga un archivo CSV desde el panel lateral. "
+            "También puedes agregar 'residuos_domiciliarios.csv' "
+            "a la misma carpeta de app.py en GitHub."
+        )
+        st.stop()
 
-@st.cache_data
-def cargar_datos():
-    return pd.read_csv("residuos_domiciliarios.csv", parse_dates=["fecha_registro"])
+    try:
+        df = leer_csv(ruta_csv)
+        st.sidebar.info("Usando la base de datos predeterminada.")
+    except Exception as error:
+        st.error(f"No fue posible leer la base predeterminada: {error}")
+        st.stop()
 
-df = cargar_datos()
+st.sidebar.caption(
+    "Estructura requerida: 10 columnas. "
+    "Puedes consultar el diccionario de datos en el README del proyecto."
+)
 
 st.sidebar.header("Filtros")
 barrios = st.sidebar.multiselect("Barrio", sorted(df["barrio"].unique()), default=sorted(df["barrio"].unique()))
