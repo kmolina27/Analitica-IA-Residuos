@@ -1,3 +1,67 @@
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+from pathlib import Path
+
+st.set_page_config(page_title="EDA - Residuos domiciliarios", page_icon="♻️", layout="wide")
+st.title("♻️ Exploración de residuos domiciliarios")
+st.caption("Aplicación de análisis exploratorio de datos (EDA) con datos sintéticos.")
+
+COLUMNAS_REQUERIDAS = [
+    "id_hogar",
+    "fecha_registro",
+    "barrio",
+    "estrato",
+    "personas_hogar",
+    "tipo_vivienda",
+    "residuos_organicos_kg",
+    "residuos_reciclables_kg",
+    "residuos_no_aprovechables_kg",
+    "separa_residuos",
+]
+
+@st.cache_data
+def leer_csv(archivo):
+    """Lee un CSV y convierte la fecha al tipo datetime."""
+    datos = pd.read_csv(archivo)
+    faltantes = [col for col in COLUMNAS_REQUERIDAS if col not in datos.columns]
+
+    if faltantes:
+        raise ValueError(
+            "El CSV no tiene la estructura requerida. "
+            f"Faltan estas columnas: {', '.join(faltantes)}"
+        )
+
+    datos = datos[COLUMNAS_REQUERIDAS].copy()
+    datos["fecha_registro"] = pd.to_datetime(
+        datos["fecha_registro"], errors="coerce"
+    )
+
+    if datos["fecha_registro"].isna().any():
+        raise ValueError(
+            "La columna 'fecha_registro' contiene fechas vacías o inválidas. "
+            "Usa fechas con formato AAAA-MM-DD."
+        )
+
+    columnas_numericas = [
+        "id_hogar", "estrato", "personas_hogar",
+        "residuos_organicos_kg", "residuos_reciclables_kg",
+        "residuos_no_aprovechables_kg",
+    ]
+    for columna in columnas_numericas:
+        datos[columna] = pd.to_numeric(datos[columna], errors="coerce")
+
+    if datos[columnas_numericas].isna().any().any():
+        raise ValueError(
+            "Hay valores vacíos o no numéricos en las columnas numéricas."
+        )
+
+    return datos
+
+st.sidebar.header("Carga de información")
+archivo_cargado = st.sidebar.file_uploader(
+    "Cargar archivo CSV",
+    type=["csv"],
     help="El archivo debe contener las mismas 10 columnas de la base de residuos."
 )
 
@@ -30,92 +94,3 @@ else:
 st.sidebar.caption(
     "Estructura requerida: 10 columnas. "
     "Puedes consultar el diccionario de datos en el README del proyecto."
-)
-
-st.sidebar.header("Filtros")
-barrios = st.sidebar.multiselect("Barrio", sorted(df["barrio"].unique()), default=sorted(df["barrio"].unique()))
-estratos = st.sidebar.multiselect("Estrato", sorted(df["estrato"].unique()), default=sorted(df["estrato"].unique()))
-separacion = st.sidebar.multiselect("¿Separa residuos?", sorted(df["separa_residuos"].unique()), default=sorted(df["separa_residuos"].unique()))
-
-filtrado = df[
-    df["barrio"].isin(barrios) &
-    df["estrato"].isin(estratos) &
-    df["separa_residuos"].isin(separacion)
-].copy()
-
-if filtrado.empty:
-    st.warning("No hay registros para los filtros seleccionados.")
-    st.stop()
-
-filtrado["total_residuos_kg"] = (
-    filtrado["residuos_organicos_kg"] +
-    filtrado["residuos_reciclables_kg"] +
-    filtrado["residuos_no_aprovechables_kg"]
-)
-
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Hogares", f"{len(filtrado):,}")
-c2.metric("Generación total", f"{filtrado['total_residuos_kg'].sum():,.1f} kg")
-c3.metric("Promedio por hogar", f"{filtrado['total_residuos_kg'].mean():,.2f} kg")
-c4.metric("Hogares que separan", f"{(filtrado['separa_residuos'] == 'Sí').mean():.1%}")
-
-st.subheader("1. Vista general de los datos")
-with st.expander("Mostrar primeras filas"):
-    st.dataframe(filtrado.head(20), use_container_width=True)
-st.write("**Dimensiones:**", filtrado.shape)
-st.write("**Tipos de datos y valores nulos**")
-resumen = pd.DataFrame({
-    "tipo_dato": filtrado.dtypes.astype(str),
-    "valores_nulos": filtrado.isna().sum(),
-    "valores_unicos": filtrado.nunique()
-})
-st.dataframe(resumen, use_container_width=True)
-
-st.subheader("2. Distribución de la generación de residuos")
-col1, col2 = st.columns(2)
-with col1:
-    fig = px.histogram(filtrado, x="total_residuos_kg", nbins=30,
-                       title="Distribución del total generado por hogar",
-                       labels={"total_residuos_kg": "Residuos (kg)"})
-    st.plotly_chart(fig, use_container_width=True)
-with col2:
-    cantidades = filtrado[["residuos_organicos_kg", "residuos_reciclables_kg",
-                           "residuos_no_aprovechables_kg"]].sum().rename_axis("tipo").reset_index(name="kg")
-    fig = px.pie(cantidades, names="tipo", values="kg", title="Participación por tipo de residuo")
-    st.plotly_chart(fig, use_container_width=True)
-
-st.subheader("3. Comparaciones por barrio y estrato")
-col3, col4 = st.columns(2)
-with col3:
-    por_barrio = filtrado.groupby("barrio", as_index=False)["total_residuos_kg"].mean()
-    fig = px.bar(por_barrio, x="barrio", y="total_residuos_kg",
-                 title="Generación promedio por barrio",
-                 labels={"barrio": "Barrio", "total_residuos_kg": "Promedio (kg)"})
-    st.plotly_chart(fig, use_container_width=True)
-with col4:
-    por_estrato = filtrado.groupby("estrato", as_index=False)["total_residuos_kg"].mean()
-    fig = px.bar(por_estrato, x="estrato", y="total_residuos_kg",
-                 title="Generación promedio por estrato",
-                 labels={"estrato": "Estrato", "total_residuos_kg": "Promedio (kg)"})
-    st.plotly_chart(fig, use_container_width=True)
-
-st.subheader("4. Evolución temporal")
-temporal = filtrado.set_index("fecha_registro").resample("MS")[
-    ["residuos_organicos_kg", "residuos_reciclables_kg", "residuos_no_aprovechables_kg"]
-].sum().reset_index().melt(id_vars="fecha_registro", var_name="tipo_residuo", value_name="kg")
-fig = px.line(temporal, x="fecha_registro", y="kg", color="tipo_residuo",
-              markers=True, title="Generación mensual por tipo de residuo",
-              labels={"fecha_registro": "Mes", "kg": "Residuos (kg)", "tipo_residuo": "Tipo"})
-st.plotly_chart(fig, use_container_width=True)
-
-st.subheader("5. Relación entre tamaño del hogar y residuos")
-fig = px.scatter(filtrado, x="personas_hogar", y="total_residuos_kg",
-                 color="separa_residuos", size="residuos_organicos_kg",
-                 hover_data=["barrio", "estrato"],
-                 title="Personas en el hogar vs. generación total",
-                 labels={"personas_hogar": "Personas por hogar", "total_residuos_kg": "Total (kg)"})
-st.plotly_chart(fig, use_container_width=True)
-
-st.subheader("6. Descargar datos filtrados")
-st.download_button("Descargar CSV filtrado", filtrado.to_csv(index=False).encode("utf-8-sig"),
-                   file_name="residuos_filtrados.csv", mime="text/csv")
